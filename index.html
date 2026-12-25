@@ -59,7 +59,7 @@ output{color:var(--ink);font-weight:650;float:right}
 <p class="soft" style="margin-top:12px" id="tnote">Works only while this page stays open, awake and connected. It does not save a timer in the lights.</p></section>
 <section id="find"><h2>Find the missing controls</h2><p id="ftext">Each test starts at full brightness and shows what it is sending. Watch the lights, then tap what you saw.</p>
 <div class="row"><button id="fgo" class="ctl main">Start test</button><button id="fyes" hidden>They changed</button><button id="fno" hidden>Nothing happened</button><button id="fre" hidden>Show again</button></div>
-<label id="fnl" style="margin-top:12px" hidden>What did you see? (optional)<input id="fnote" maxlength="120" autocomplete="off"></label><p class="soft" style="margin:12px 0 0">Page version 4</p></section>
+<label id="fnl" style="margin-top:12px" hidden>What did you see? (optional)<input id="fnote" maxlength="120" autocomplete="off"></label><p class="soft" style="margin:12px 0 0">Page version 5</p></section>
 <details id="set"><summary>Settings and testing</summary>
 <h2 style="margin-top:12px">Stage names</h2><div class="row" id="names"></div>
 <h2 style="margin-top:20px">If something acts wrong</h2>
@@ -97,13 +97,13 @@ function take(v){const d=v.buffer?new Uint8Array(v.buffer,v.byteOffset||0,v.byte
   if(d[1]===1)on=d[2]===1;
   else if(d[1]===4&&!drag){const raw=d[2];if(raw>100&&S.scale==='pct'){S.scale=$('scale').value='byte';save()}
     $('bright').value=S.scale==='pct'?raw:Math.max(1,Math.min(100,Math.round((raw-20)/2.34)))}
-  else if(d[1]===5)mix=d[2]===3?[d[3],1]:null;
+  else if(d[1]===0x0d&&d[2])mix=[d[2],d[3]];
   draw()}
 let hush=false,drag=false,bt;
 async function link(){busy=true;draw();try{
     const g=await dev.gatt.connect(),s=await g.getPrimaryService(SVC),rx=await s.getCharacteristic(RX),t=await s.getCharacteristic(TX);
     if(rx.addEventListener)rx.addEventListener('characteristicvaluechanged',got);else rx.oncharacteristicvaluechanged=got;await rx.startNotifications();tx=t;rxc=rx;svc=s;q=Promise.resolve();say('');log('Connected to '+dev.name);
-    lastReply=0;for(const c of[1,4,5])await ask(c);
+    lastReply=0;for(const c of[1,4,0x0d])await ask(c);
     if(!lastReply)say('Connected, but the lights aren’t answering. Try the power button and watch the lights. If nothing happens, copy the log under Settings and testing.');
     return true
   }finally{busy=false;draw()}}
@@ -124,7 +124,7 @@ const ask=async(...b)=>{const t=Date.now();await send(frame(0xaa,...b));await wa
 const act=f=>f().catch(e=>{log('Error: '+e.message);say('That didn’t go through. '+e.message);draw()});
 const check=async c=>{const t=Date.now();await ask(c);if(lastReply<t)say('Sent, but the lights didn’t confirm it. Check whether they changed.');else say('')};
 const setPower=async v=>{await send(frame(0x33,1,v?1:0));on=v;draw();await check(1)};
-const setMix=(r,b)=>act(async()=>{await send(frame(0x33,5,3,r));mix=[r,b];draw();await check(5)});
+const setMix=(r,b)=>act(async()=>{await send(frame(0x33,0x0d,r,b));mix=[r,b];draw();await check(0x0d)});
 const setBright=()=>act(async()=>{const p=+$('bright').value;await send(frame(0x33,4,S.scale==='pct'?p:20+Math.round(2.34*p)))});
 $('connect').onclick=connect;$('power').onclick=()=>act(()=>setPower(!on));
 $('bright').oninput=()=>{drag=true;draw();clearTimeout(bt);bt=setTimeout(setBright,120)};
@@ -139,21 +139,22 @@ document.addEventListener('visibilitychange',awake);
 for(const i of['t1','t2','ton']){const e=$(i);if(i==='ton')e.checked=S.ton;else e.value=S[i];e.onchange=()=>{S[i]=i==='ton'?e.checked:e.value;save();applied=null;awake();tick()}}
 $('scale').value=S.scale;$('scale').onchange=e=>{S.scale=e.target.value;save()};
 S.names.forEach((n,i)=>{const l=document.createElement('label'),e=document.createElement('input');l.textContent=MIX[i].join(' : ');e.value=n;e.maxLength=14;e.oninput=()=>{S.names[i]=e.value||MIX[i].join(':');save();names()};l.append(e);$('names').append(l)});
-$('probe').onclick=()=>act(async()=>{log('--- Report v4: '+dev.name);
+$('probe').onclick=()=>act(async()=>{log('--- Report v5: '+dev.name);
   try{for(const c of await svc.getCharacteristics())log(c.uuid.slice(-4)+' '+['read','write','writeWithoutResponse','notify','indicate'].filter(k=>c.properties[k]).join(', '))}catch(e){log('Could not list channels: '+e.message)}
-  for(const[t,...b]of[['Power',1],['Brightness',4],['Mode',5],['Firmware',6],['Hardware',7,3],['Wake-up',0x11],['Sleep',0x12],['Timers',0x23,0xff]]){log(t);await ask(...b)}log('--- End of report')});
-const F=[4,254],WH=[5,3,8];
+  for(const[t,...b]of[['Power',1],['Brightness',4],['Mode',5],['Ratio',0x0d],['Info 08',8],['Info 09',9],['Info 0a',10],['Info 0b',11],['Info 0c',12],['Info 0e',14],['Info 0f',15],['Firmware',6],['Hardware',7,3],['Wake-up',0x11],['Sleep',0x12],['Timers',0x23,0xff]]){log(t);await ask(...b)}log('--- End of report')});
+const F=[4,254],WH=[0x0d,8,1];
+const G=[0x0d,4,1],B6=[0x0d,6,1];
 const T=[
- ['Growth stages',[['growing 4:1',[5,3,4]],['blooming 6:1',[5,3,6]],['fruiting 8:1',[5,3,8]],['growing 4:1',[5,3,4]]]],
+ ['Growth stages',[['growing 4:1',G],['blooming 6:1',B6],['fruiting 8:1',WH],['growing 4:1',G]]],
  ['Dimming',[['very dim',[4,20]],['full',F],['very dim',[4,20]],['full',F]]],
- ['Dimming, other scale',[['very dim',[4,5]],['full',[4,100]]]],
- ['Stage after restart',[['growing 4:1, dim',[1,0],[5,3,4],[4,20],[1,1]],['fruiting 8:1, full',[1,0],[5,3,8],F,[1,1]]]]];
+ ['Dim, then choose stage',[['very dim',[4,20],G],['full',F,WH]]],
+ ['Stage after restart',[['growing 4:1, dim',[1,0],G,[4,20],[1,1]],['fruiting 8:1, full',[1,0],WH,F,[1,1]]]]];
 let ti=0,hits=[];
 const fshow=v=>{for(const i of['fyes','fno','fre','fnl'])$(i).hidden=!v;$('fgo').hidden=v};
 const fwait=v=>{for(const i of['fyes','fno','fre'])$(i).disabled=v};
 async function ftest(){fshow(true);fwait(true);const[n,steps]=T[ti],h='Test '+(ti+1)+' of '+T.length+': '+n+'. ';log('=== '+n);
   try{$('ftext').textContent=h+'Resetting…';for(const f of[F,WH])await send(frame(0x33,...f));await wait(1500);
-    for(const[l,...fs]of steps){$('ftext').textContent=h+'Now sending: '+l;log('* '+l);for(const f of fs){await send(frame(0x33,...f));await wait(f[0]===1?900:80)}await wait(steps.length>5?1500:2300);await ask(fs.some(f=>f[0]===5)?5:4)}
+    for(const[l,...fs]of steps){$('ftext').textContent=h+'Now sending: '+l;log('* '+l);for(const f of fs){await send(frame(0x33,...f));await wait(f[0]===1?900:80)}await wait(steps.length>5?1500:2300);await ask(fs.some(f=>f[0]===0x0d)?0x0d:4)}
     $('ftext').textContent=h+'Did the lights change?'
   }catch(e){log('Test error: '+e.message);$('ftext').textContent=h+'That didn’t go through. Wait until the top says Connected, then tap Show again.'}fwait(false)}
 const fnext=y=>{log('=== '+T[ti][0]+': '+(y?'CHANGED':'nothing')+($('fnote').value?' | '+$('fnote').value:''));$('fnote').value='';if(y)hits.push(T[ti][0]);
