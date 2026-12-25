@@ -22,8 +22,8 @@ header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:s
 svg{display:block;width:100%;height:auto;max-height:46vh}
 section{border-top:1px solid var(--line);padding-top:20px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
-#power{width:100%;min-height:60px;font-size:20px;font-weight:650}
-#power[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#2a0416}
+.pw{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pw button{min-height:60px;font-size:20px;font-weight:650}
+#pon[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#2a0416}#poff[aria-pressed=true]{background:var(--ink);color:#14260c}
 input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
 input:not([type=range]):not([type=checkbox]),select{background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 10px;width:100%}
 label{display:block;font-size:14px;color:var(--soft)}.row>label{flex:1 1 110px}
@@ -49,9 +49,7 @@ output{color:var(--ink);font-weight:650;float:right}
 <g fill="#86d070"><path d="M260 142C226 124 224 90 260 68C296 90 294 124 260 142Z"/></g>
 <circle cx="222" cy="206" r="15" fill="#f0523d"/><circle cx="306" cy="198" r="13" fill="#f0523d"/><circle cx="290" cy="244" r="15" fill="#f58a3a"/>
 <path d="M192 290H328L312 366H208Z" fill="#c8673f"/><rect x="182" y="280" width="156" height="22" rx="6" fill="#df7f52"/><rect y="364" width="520" height="16" fill="#1f4a35"/></svg></div>
-<section><button id="power" class="ctl" aria-pressed="false">Turn on</button>
-<label for="bright" style="margin-top:20px;font-size:18px">Brightness<output id="bval">100%</output></label>
-<input type="range" id="bright" class="ctl" min="1" max="100" value="100"></section>
+<section><h2 id="pstate" role="status">Power</h2><div class="pw"><button id="pon" class="ctl" aria-pressed="false">On</button><button id="poff" class="ctl" aria-pressed="false">Off</button></div></section>
 <section><h2>Light mix</h2><div class="modes" id="modes"></div>
 <p class="soft">Red to blue ratio, matching the stages listed for this light. You can rename them under Settings.</p></section>
 <section><h2>Timer</h2><label class="check"><input type="checkbox" id="ton">Run this schedule daily</label>
@@ -59,12 +57,13 @@ output{color:var(--ink);font-weight:650;float:right}
 <p class="soft" style="margin-top:12px" id="tnote">Works only while this page stays open, awake and connected. It does not save a timer in the lights.</p></section>
 <section id="find"><h2>Find the missing controls</h2><p id="ftext">Each test starts at full brightness and shows what it is sending. Watch the lights, then tap what you saw.</p>
 <div class="row"><button id="fgo" class="ctl main">Start test</button><button id="fyes" hidden>They changed</button><button id="fno" hidden>Nothing happened</button><button id="fre" hidden>Show again</button></div>
-<label id="fnl" style="margin-top:12px" hidden>What did you see? (optional)<input id="fnote" maxlength="120" autocomplete="off"></label><p class="soft" style="margin:12px 0 0">Page version 5</p></section>
+<label id="fnl" style="margin-top:12px" hidden>What did you see? (optional)<input id="fnote" maxlength="120" autocomplete="off"></label><p class="soft" style="margin:12px 0 0">Page version 6</p></section>
 <details id="set"><summary>Settings and testing</summary>
 <h2 style="margin-top:12px">Stage names</h2><div class="row" id="names"></div>
 <h2 style="margin-top:20px">If something acts wrong</h2>
 <div class="row"><label>Brightness scale<select id="scale"><option value="byte">20 to 254 (expected)</option><option value="pct">1 to 100</option></select></label>
 <label class="check"><input type="checkbox" id="all">List every Bluetooth device when connecting</label></div>
+<h2 style="margin-top:20px">Brightness</h2><p class="soft">These lights have ignored brightness so far, and the old Govee screen did not offer it.</p><label for="bright">Level<output id="bval">100%</output></label><input type="range" id="bright" class="ctl" min="1" max="100" value="100">
 <h2 style="margin-top:20px">Device report</h2><p class="soft">Asks the lights what they support, including any saved timers. It only reads and changes nothing. Copy the result back to Claude.</p>
 <div class="row"><button id="probe" class="ctl">Run report</button><button id="copy">Copy log</button></div><pre id="log" tabindex="0" aria-label="Log"></pre></details>
 </main><script>
@@ -74,7 +73,7 @@ const load=()=>{try{return JSON.parse(localStorage.growlight||'{}')}catch{return
 const S=Object.assign({names:['Growing','Blooming','Fruiting'],t1:'07:00',t2:'21:00',ton:false,scale:'byte'},load());
 const save=()=>{try{localStorage.growlight=JSON.stringify(S)}catch{}};
 const MIX=[[4,1],[6,1],[8,1]];
-let dev,tx,rxc,svc,want=false,busy=false,on=false,mix=null,lastReply=0,applied=null,q=Promise.resolve(),lines=[];
+let dev,tx,rxc,svc,want=false,busy=false,on=null,pend=null,note='',mix=null,lastReply=0,applied=null,q=Promise.resolve(),lines=[];
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join(' ');
 const log=t=>{lines.push(new Date().toLocaleTimeString()+'  '+t);if(lines.length>400)lines.shift();$('log').textContent=lines.join('\n');$('log').scrollTop=1e9};
 const say=t=>$('msg').textContent=t||'';
@@ -84,31 +83,35 @@ function send(p,quiet){const job=q.then(async()=>{if(!live())throw Error('Not co
   if(tx.properties.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(p);else await tx.writeValue(p);await wait(60)});
   q=job.catch(()=>{});return job}
 function draw(){const c=live();document.querySelectorAll('.ctl').forEach(e=>e.disabled=!c);
-  $('connect').textContent=c?'Disconnect':busy?'Connecting…':'Connect';$('connect').disabled=busy;
-  $('status').textContent=c?'Connected to '+(dev.name||'your lights'):busy?'Connecting…':want?'Connection lost, retrying':'Not connected';
-  $('power').textContent=on?'Turn off':'Turn on';$('power').setAttribute('aria-pressed',on);
+  $('connect').textContent=c?'Disconnect':busy?'Connecting…':want?'Reconnect now':'Connect';$('connect').disabled=busy;
+  $('status').textContent=c?'Connected to '+(dev.name||'your lights'):busy?'Connecting… '+note:want?'Connection lost, reconnecting':'Not connected';
+  $('pstate').textContent=!c?'Power':on===null?'Power: checking…':on?'Power: on':'Power: off';$('pon').setAttribute('aria-pressed',c&&on===true);$('poff').setAttribute('aria-pressed',c&&on===false);
   const v=+$('bright').value;$('bval').textContent=v+'%';
   const r=document.documentElement.style;r.setProperty('--lit',on?.25+v/133:0);r.setProperty('--glow',mix&&mix[0]>=8?'#ff4a72':mix&&mix[0]>=6?'#ff57a0':'#e76bff');
   [...$('modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',!!mix&&mix[0]===MIX[i][0]&&mix[1]===MIX[i][1]))}
 function names(){$('modes').replaceChildren(...MIX.map((m,i)=>{const b=document.createElement('button'),t=document.createElement('b'),s=document.createElement('span');b.className='ctl';t.textContent=S.names[i];s.textContent=m.join(' : ');b.append(t,s);b.onclick=()=>setMix(...m);return b}));draw()}
 function got(e){const v=e.target.value||rxc&&rxc.value;if(!v)return log('Reply arrived without data');take(v)}
 function take(v){const d=v.buffer?new Uint8Array(v.buffer,v.byteOffset||0,v.byteLength):new Uint8Array(v);if(!d.length||d.every(b=>!b))return;lastReply=Date.now();
-  if(!(d[0]===0xaa&&d[1]===1&&hush))log('< '+hex(d));hush=false;if(d[0]!==0xaa)return;
-  if(d[1]===1)on=d[2]===1;
+  if(!(d[0]===0xaa&&d[1]===1&&hush))log('< '+hex(d));hush=false;if(d[0]===0x33&&d[1]===1&&d[2]===0&&pend!==null){on=pend;pend=null;draw()}if(d[0]!==0xaa)return;
+  if(d[1]===1){if(pend===null||pend===(d[2]===1)){on=d[2]===1;pend=null}}
   else if(d[1]===4&&!drag){const raw=d[2];if(raw>100&&S.scale==='pct'){S.scale=$('scale').value='byte';save()}
     $('bright').value=S.scale==='pct'?raw:Math.max(1,Math.min(100,Math.round((raw-20)/2.34)))}
   else if(d[1]===0x0d&&d[2])mix=[d[2],d[3]];
   draw()}
 let hush=false,drag=false,bt;
-async function link(){busy=true;draw();try{
-    const g=await dev.gatt.connect(),s=await g.getPrimaryService(SVC),rx=await s.getCharacteristic(RX),t=await s.getCharacteristic(TX);
-    if(rx.addEventListener)rx.addEventListener('characteristicvaluechanged',got);else rx.oncharacteristicvaluechanged=got;await rx.startNotifications();tx=t;rxc=rx;svc=s;q=Promise.resolve();say('');log('Connected to '+dev.name);
-    lastReply=0;for(const c of[1,4,0x0d])await ask(c);
-    if(!lastReply)say('Connected, but the lights aren’t answering. Try the power button and watch the lights. If nothing happens, copy the log under Settings and testing.');
-    return true
-  }finally{busy=false;draw()}}
+const limit=(p,ms)=>{let t;return Promise.race([p,new Promise((_,no)=>t=setTimeout(()=>no(Error('Timed out')),ms))]).finally(()=>clearTimeout(t))};
+async function once(){const g=await limit(dev.gatt.connect(),12000);await wait(300);
+  const s=await limit(g.getPrimaryService(SVC),8000),rx=await limit(s.getCharacteristic(RX),8000),t=await limit(s.getCharacteristic(TX),8000);
+  if(rx.addEventListener)rx.addEventListener('characteristicvaluechanged',got);else rx.oncharacteristicvaluechanged=got;
+  await limit(rx.startNotifications(),8000);await wait(500);if(!dev.gatt.connected)throw Error('Dropped right after connecting');
+  tx=t;rxc=rx;svc=s;q=Promise.resolve();pend=null;on=null;log('Connected to '+dev.name);draw();
+  let heard=false;for(const c of[1,0x0d])heard=await ask(c)||heard;if(!dev.gatt.connected)throw Error('Dropped while checking status');
+  say(heard?'':'Connected, but the lights aren’t reporting whether they’re on. The On and Off buttons should still work.')}
+async function link(tries=4){if(busy)return;busy=true;let err;try{
+    for(let n=1;n<=tries;n++){note='try '+n+' of '+tries;draw();try{await once();return}catch(e){err=e;log('Try '+n+' failed: '+e.message);tx=null;try{dev.gatt.disconnect()}catch{}await wait(700*n)}}
+    throw err}finally{busy=false;note='';draw()}}
 async function connect(){say('');
-  if(live()||want&&!busy){want=false;tx=null;dev.gatt.disconnect();draw();return}
+  if(busy)return;if(live()){want=false;tx=null;dev.gatt.disconnect();draw();return}if(want){try{await link();tick()}catch(e){say('Still can’t reach the lights. Force-close Govee Home on every phone, unplug the lights for 10 seconds, then try again.');want=false}draw();return}
   if(!navigator.bluetooth)return say(/iPhone|iPad/.test(navigator.userAgent)?'This browser can’t use Bluetooth. On an iPhone, open this page in the free Bluefy browser instead.':'This browser can’t use Bluetooth. Open this page in Chrome or Edge on a computer or Android phone.');
   try{const o={optionalServices:[SVC]};if($('all').checked)o.acceptAllDevices=true;else o.filters=['Govee','ihoment','GBK','GVH','Minger','H7004'].map(namePrefix=>({namePrefix}));
     const d=await navigator.bluetooth.requestDevice(o);if(d!==dev){dev=d;d.addEventListener('gattserverdisconnected',()=>{if(dev!==d)return;tx=null;log('Disconnected');draw();if(want&&!busy)retry()})}
@@ -118,15 +121,15 @@ async function connect(){say('');
     else say('Couldn’t connect. Force-close Govee Home on every phone, since the lights may accept only one connection, then try again. ('+e.message+')')}
   draw()}
 let retrying=false;
-async function retry(){if(retrying)return;retrying=true;for(let n=0;want&&!live();n++){await wait(Math.min(30000,2000*(n+1)));if(!want||live())break;try{await link();tick()}catch(e){tx=null;log('Retry failed: '+e.message)}}retrying=false;draw()}
-const ask=async(...b)=>{const t=Date.now();await send(frame(0xaa,...b));await wait(450);if(lastReply>=t)return;
-  try{const job=q.then(()=>rxc.readValue());q=job.catch(()=>{});const v=await job;if(new Uint8Array(v.buffer).every(b=>!b))log('No answer');else{log('Read directly:');take(v)}}catch(e){log('No reply, and direct read failed: '+e.message)}};
+async function retry(){if(retrying)return;retrying=true;for(let n=0;want&&!live();n++){await wait(Math.min(30000,2000*(n+1)));if(!want||live())break;if(busy)continue;try{await link(2);tick()}catch(e){tx=null;log('Retry failed: '+e.message)}}retrying=false;draw()}
+const ask=async(...b)=>{for(let n=0;n<3;n++){const t=Date.now();await send(frame(0xaa,...b));for(let i=0;i<7;i++){await wait(100);if(lastReply>=t)return true}}log('No answer');return false};
 const act=f=>f().catch(e=>{log('Error: '+e.message);say('That didn’t go through. '+e.message);draw()});
 const check=async c=>{const t=Date.now();await ask(c);if(lastReply<t)say('Sent, but the lights didn’t confirm it. Check whether they changed.');else say('')};
-const setPower=async v=>{await send(frame(0x33,1,v?1:0));on=v;draw();await check(1)};
+const setPower=async v=>{pend=v;for(let n=0;n<3&&pend!==null;n++){await send(frame(0x33,1,v?1:0));for(let i=0;i<8&&pend!==null;i++)await wait(100)}
+  if(pend!==null){pend=null;on=null;draw();await ask(1);if(on===null)say('Sent, but the lights didn’t confirm it. Check whether they changed.');return}say('');draw()};
 const setMix=(r,b)=>act(async()=>{await send(frame(0x33,0x0d,r,b));mix=[r,b];draw();await check(0x0d)});
 const setBright=()=>act(async()=>{const p=+$('bright').value;await send(frame(0x33,4,S.scale==='pct'?p:20+Math.round(2.34*p)))});
-$('connect').onclick=connect;$('power').onclick=()=>act(()=>setPower(!on));
+$('connect').onclick=connect;$('pon').onclick=()=>act(()=>setPower(true));$('poff').onclick=()=>act(()=>setPower(false));
 $('bright').oninput=()=>{drag=true;draw();clearTimeout(bt);bt=setTimeout(setBright,120)};
 $('bright').onchange=()=>{clearTimeout(bt);act(async()=>{await setBright();drag=false;await check(4)})};
 const mins=t=>{const[h,m]=t.split(':');return h*60+ +m};
@@ -135,19 +138,17 @@ let ticking=false;
 async function tick(){if(!S.ton||!S.t1||!S.t2||S.t1===S.t2||!live()||ticking)return;const w=should();if(w===applied)return;ticking=true;
   try{await setPower(w);applied=w;log('Timer turned lights '+(w?'on':'off'))}catch(e){log('Timer error: '+e.message)}ticking=false}
 let lock;const awake=async()=>{try{if(S.ton&&!document.hidden&&navigator.wakeLock)lock=await navigator.wakeLock.request('screen');else if(!S.ton&&lock){lock.release();lock=null}}catch{}};
-document.addEventListener('visibilitychange',awake);
+document.addEventListener('visibilitychange',()=>{awake();if(!document.hidden&&want&&!live()&&!busy)retry()});
 for(const i of['t1','t2','ton']){const e=$(i);if(i==='ton')e.checked=S.ton;else e.value=S[i];e.onchange=()=>{S[i]=i==='ton'?e.checked:e.value;save();applied=null;awake();tick()}}
 $('scale').value=S.scale;$('scale').onchange=e=>{S.scale=e.target.value;save()};
 S.names.forEach((n,i)=>{const l=document.createElement('label'),e=document.createElement('input');l.textContent=MIX[i].join(' : ');e.value=n;e.maxLength=14;e.oninput=()=>{S.names[i]=e.value||MIX[i].join(':');save();names()};l.append(e);$('names').append(l)});
-$('probe').onclick=()=>act(async()=>{log('--- Report v5: '+dev.name);
+$('probe').onclick=()=>act(async()=>{log('--- Report v6: '+dev.name);
   try{for(const c of await svc.getCharacteristics())log(c.uuid.slice(-4)+' '+['read','write','writeWithoutResponse','notify','indicate'].filter(k=>c.properties[k]).join(', '))}catch(e){log('Could not list channels: '+e.message)}
   for(const[t,...b]of[['Power',1],['Brightness',4],['Mode',5],['Ratio',0x0d],['Info 08',8],['Info 09',9],['Info 0a',10],['Info 0b',11],['Info 0c',12],['Info 0e',14],['Info 0f',15],['Firmware',6],['Hardware',7,3],['Wake-up',0x11],['Sleep',0x12],['Timers',0x23,0xff]]){log(t);await ask(...b)}log('--- End of report')});
 const F=[4,254],WH=[0x0d,8,1];
 const G=[0x0d,4,1],B6=[0x0d,6,1];
 const T=[
  ['Growth stages',[['growing 4:1',G],['blooming 6:1',B6],['fruiting 8:1',WH],['growing 4:1',G]]],
- ['Dimming',[['very dim',[4,20]],['full',F],['very dim',[4,20]],['full',F]]],
- ['Dim, then choose stage',[['very dim',[4,20],G],['full',F,WH]]],
  ['Stage after restart',[['growing 4:1, dim',[1,0],G,[4,20],[1,1]],['fruiting 8:1, full',[1,0],WH,F,[1,1]]]]];
 let ti=0,hits=[];
 const fshow=v=>{for(const i of['fyes','fno','fre','fnl'])$(i).hidden=!v;$('fgo').hidden=v};
@@ -162,7 +163,7 @@ const fnext=y=>{log('=== '+T[ti][0]+': '+(y?'CHANGED':'nothing')+($('fnote').val
   $('ftext').textContent='Done. '+(hits.length?'These changed the lights: '+hits.join(', ')+'.':'None of them changed the lights.')+' Now open Settings and testing, tap Copy log, and paste it to Claude.'};
 $('fgo').onclick=()=>act(async()=>{ti=0;hits=[];await setPower(true);await ftest()});$('fyes').onclick=()=>fnext(true);$('fno').onclick=()=>fnext(false);$('fre').onclick=ftest;
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Selected, now copy'}setTimeout(()=>$('copy').textContent='Copy log',2000)};
-const beat=()=>{if(live()){hush=true;send(frame(0xaa,1),true).catch(()=>{})}tick()};
+const beat=()=>{if(live()&&!busy&&pend===null&&Date.now()-lastReply>2500){hush=true;send(frame(0xaa,1),true).catch(()=>{})}tick()};
 try{const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),3000)'])));w.onmessage=beat;w.onerror=()=>setInterval(beat,3000)}catch{setInterval(beat,3000)}
 names();awake();
 }
