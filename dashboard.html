@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Grow light</title>
+<style>
+:root{color-scheme:dark;--bg:#0c2318;--panel:#143425;--line:#2f5c45;--ink:#f1f7ec;--soft:#b3cbb9;--hot:#ff6fb1;--lime:#c9ec6a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow-x:hidden}
+main{max-width:1080px;margin:auto;padding:18px 16px 48px;display:grid;gap:26px}
+h1{font-size:30px;line-height:1.05;margin:0}h2{font-size:21px;line-height:1.2;margin:0 0 12px}p{margin:0}
+.soft{color:var(--soft);font-size:14px}[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit}
+button{min-height:48px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:8px 14px;cursor:pointer}
+button:disabled{opacity:.45}:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.main{background:var(--lime);border-color:var(--lime);color:#14260c;font-weight:650}
+input:not([type=checkbox]),select{width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+label{display:block;font-size:14px;color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.row>label{flex:1 1 118px}
+.check{display:flex;gap:10px;align-items:center;min-height:40px;font-size:18px;font-weight:650;color:var(--ink)}.check input{width:22px;height:22px;accent-color:var(--lime)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#msg{background:#5a1838;border-radius:12px;padding:12px 14px}#ok{color:var(--lime);font-weight:650}#msg:empty,#ok:empty{display:none}
+@media(min-width:820px){main{grid-template-columns:1fr 1fr;column-gap:44px;align-items:start}.wide{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<div class="wide" style="display:grid;gap:10px"><div class="top"><div><h1>Grow light</h1><p id="status" class="soft" role="status">Not connected</p></div><div style="display:flex;gap:8px;flex:none"><button id="connect" class="main">Connect</button><button id="mb" aria-expanded="false" aria-controls="menu">Menu</button></div></div>
+<p id="msg" role="alert"></p><p id="ok" role="status"></p></div>
+<style>#menu{background:var(--panel);border-radius:16px;padding:6px 16px}#menu summary{cursor:pointer;min-height:48px;padding:11px 0;font-weight:650}#menu details+details{border-top:1px solid var(--line)}</style>
+<div id="menu" class="wide" hidden><details><summary>Running cost</summary><div style="padding:8px 0 14px"><div class="row"><label>Watts the light uses<input type="number" inputmode="decimal" id="watts" min="0" step="1"></label><label>Price per kWh, in cents<input type="number" inputmode="decimal" id="rate" min="0" step="0.1"></label></div>
+<p id="cost" style="font-size:26px;line-height:1.15;font-weight:650;margin:16px 0 4px"></p><p id="costn" class="soft"></p>
+<p class="soft" style="margin-top:10px">Look for the actual power draw on the label. The “600W” in this light’s name may be higher than what it really uses. The price is on your electric bill.</p></div></details>
+<details><summary>Help and log</summary><p class="soft" style="margin:6px 0 12px">Dashboard version 1. If something fails, force-close Govee Home and any other light page, then connect again. Your earlier pages still work: <a href="./" style="color:var(--lime)">controls</a> and <a href="timers.html" style="color:var(--lime)">timers</a>.</p>
+<button id="copy">Copy log</button><pre id="log" tabindex="0" aria-label="Log" style="background:#07160f;border-radius:10px;padding:12px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto"></pre></details></div>
+
+<style>#panel{display:grid;grid-template-columns:repeat(12,1fr);gap:4px 2px;padding:18px 14px;border-radius:16px;background:#1b1230;transition:background .4s}
+#panel i{justify-self:center;width:9px;height:9px;border-radius:50%;background:#3b2f52;transition:.4s}#panel.on{background:#6b2d86}
+#panel.on .p{background:#ffd3ea;box-shadow:0 0 7px 2px #ff6fc4}#panel.on .r{background:#ff3048}#panel.on .w{background:#e8fbff;box-shadow:0 0 6px 1px #bfeaff}#panel.on .y{background:#ffeab0;box-shadow:0 0 6px 1px #ffd98a}#panel.on .lit{background:#8ec5ff;box-shadow:0 0 9px 4px #2b1cff}
+#now{font-size:26px;line-height:1.15;font-weight:650;margin:14px 0 2px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.two button{min-height:60px;font-size:20px;font-weight:650}
+#pon[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#2a0416}#poff[aria-pressed=true]{background:var(--ink);color:#14260c}</style>
+<section><div id="panel" role="img" aria-label="Your light's LEDs"></div><p id="now">Connect to see your light</p><p id="next" class="soft" style="font-size:16px"></p>
+<div class="two"><button id="pon" class="ctl">On</button><button id="poff" class="ctl">Off</button></div></section>
+
+<style>#mix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}#mix button{padding:12px 4px}#mix b{display:block;font-size:17px}#mix span{font-size:14px}#mix button[aria-pressed=true]{background:var(--ink);color:#14260c}
+.pre{display:grid;gap:10px}.pre>div{display:flex;gap:8px}.pre .go{flex:1;text-align:left}.pre b{display:block}.pre span{font-size:14px;color:var(--soft)}#form{background:var(--panel);border-radius:14px;padding:14px;margin-top:12px;display:grid;gap:12px}</style>
+<div style="display:grid;gap:26px"><section><h2>Red to blue ratio</h2><div id="mix"></div></section>
+<section><h2>Plant presets</h2><p class="soft" style="margin-bottom:12px">One tap sets the ratio and Timer 1, and switches Timer 2 off. The hours are starting points, so edit them for your plants.</p>
+<div class="pre" id="pre"></div><div class="row" style="margin-top:12px"><button id="add">Add a preset</button><button id="undo" class="ctl" hidden>Undo last preset</button></div>
+<div id="form" hidden><label>Name<input id="fn" maxlength="28" autocomplete="off"></label><label>Ratio<select id="fr"><option value="4">Growing 4:1</option><option value="6">Blooming 6:1</option><option value="8">Fruiting 8:1</option></select></label>
+<div class="row"><label>Turn on<input type="time" id="fa"></label><label>Turn off<input type="time" id="fb"></label></div><div class="row"><button id="fs" class="main">Keep preset</button><button id="fc">Cancel</button><button id="fd">Delete</button></div></div></section></div>
+
+<style>.slot{background:var(--panel);border-radius:14px;padding:10px 14px 14px;margin-bottom:12px}</style>
+<section><h2>Timers in the light</h2><p class="soft" style="margin-bottom:12px" id="tn">Connect to load them. They run with your phone away.</p><div id="slots" hidden></div>
+<p id="total" class="soft" style="margin-bottom:12px"></p><div class="row"><button id="save" class="ctl main" style="flex:2 1 170px">Save timers</button><button id="clock" class="ctl" style="flex:1 1 120px">Fix clock</button></div>
+<p class="soft" style="margin-top:10px">Tap Fix clock after a power cut or when daylight saving changes. Saving timers sets the clock too.</p></section>
+
+
+
+
+</main><script>
+{
+const $=i=>document.getElementById(i),U=x=>'00010203-0405-0607-0809-0a0b0c0d'+x,wait=ms=>new Promise(r=>setTimeout(r,ms)),two=n=>String(n).padStart(2,'0');
+const NAME={4:'Growing',6:'Blooming',8:'Fruiting'};
+const PRE=[{n:'Leafy greens and herbs',r:4,a:'06:00',b:'16:00'},{n:'Houseplants',r:4,a:'08:00',b:'16:00'},{n:'Flowers in bud',r:6,a:'06:00',b:'16:00'},{n:'Tomatoes and peppers fruiting',r:8,a:'06:00',b:'16:00'}];
+let S={pre:PRE,ratio:null,watts:'',rate:'',tz:null};try{Object.assign(S,JSON.parse(localStorage.growdash||'{}'))}catch{}
+const keep=()=>{try{localStorage.growdash=JSON.stringify(S)}catch{}};
+const lines=[],hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join(' ');
+const log=t=>{lines.push(new Date().toLocaleTimeString()+'  '+t);if(lines.length>400)lines.shift();$('log').textContent=lines.join('\n');$('log').scrollTop=1e9};
+const frame=(...b)=>{const p=new Uint8Array(20);p.set(b);p[19]=p.reduce((x,y)=>x^y,0);return p};
+
+// Bluetooth: one request at a time, each waiting for the light's reply
+let dev=null,tx=null,want=false,linking=false,ops=0,got=[],quiet=false,on=null,slots=null,dirty=false,last=null,chain=Promise.resolve();
+const live=()=>!!(dev&&dev.gatt.connected&&tx);
+const lock=f=>{const r=chain.then(f);chain=r.catch(()=>{});return r};
+const onData=e=>{const v=e.target.value;if(!v)return;const d=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);if(!d.length||d.every(b=>!b))return;if(!quiet)log('< '+hex(d));got.push(d)};
+async function req(tries,...b){for(let n=0;n<tries;n++){if(!live())throw Error('The light disconnected. Please try again.');got=[];const p=frame(...b);if(!quiet)log('> '+hex(p));
+  if(tx.properties.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(p);else await tx.writeValue(p);
+  for(let i=0;i<10;i++){await wait(100);const r=got.find(d=>d[0]===b[0]&&d[1]===b[1]);if(r)return r}}return null}
+const must=async(what,...b)=>{const r=await req(3,...b);if(!r||r[2])throw Error('The light didn’t confirm '+what+'. Check the light, then try again.')};
+async function readPower(tries){const d=await req(tries,0xaa,1);if(d)on=d[2]===1;return!!d}
+async function readSlots(){const out=[];for(const i of[0,1]){const d=await req(4,0xaa,0x0a,i);if(!d)throw Error('The light didn’t report its timers. Please try again.');
+  const t={on:d[2]===1,h1:d[3],m1:d[4],h2:d[5],m2:d[6],slot:d[7],rep:d[8]};if(t.slot!==i||t.h1>23||t.h2>23||t.m1>59||t.m2>59)throw Error('The light’s timer reply looks wrong, so I stopped.');out.push(t)}return out}
+const setPower=async v=>{await must('the power change',0x33,1,v?1:0);on=v};
+const setRatio=async r=>{await must('the ratio',0x33,0x0d,r,1);S.ratio=r;keep()};
+const tzNow=()=>-new Date().getTimezoneOffset();
+const setClock=async()=>{const n=new Date(),z=tzNow();await must('the clock',0x33,9,n.getHours(),n.getMinutes(),n.getSeconds(),n.getDay()||7,1,Math.trunc(z/60)&255,(z%60)&255);S.tz=z;keep()};
+const setSlots=async w=>{await setClock();for(const t of w)await must('Timer '+(t.slot+1),0x33,0x0a,t.on?1:0,t.h1,t.m1,t.h2,t.m2,t.slot,t.rep);
+  slots=await readSlots();dirty=false;if(JSON.stringify(slots)!==JSON.stringify(w)){drawSlots();throw Error('The light saved different timers from the ones you chose. What it has now is shown below.')}};
+
+// Connecting
+async function link(tries){linking=true;draw();try{for(let n=1;;n++)try{
+    const s=await(await dev.gatt.connect()).getPrimaryService(U('1910')),rx=await s.getCharacteristic(U('2b10')),t=await s.getCharacteristic(U('2b11'));
+    rx.addEventListener('characteristicvaluechanged',onData);await rx.startNotifications();tx=t;await wait(600);
+    await lock(async()=>{if(!await readPower(8))throw Error('No answer');const r=await readSlots();if(!dirty)slots=r});log('Connected to '+dev.name);drawSlots();say('');
+    if(S.tz!==null&&S.tz!==tzNow())say('The time changed since you last set the light’s clock. Tap Fix clock.');return}
+  catch(e){log('Try '+n+' failed: '+e.message);tx=null;if(!want)return;if(n>=tries)throw e;try{dev.gatt.disconnect()}catch{}await wait(1200)}
+  }finally{linking=false;draw()}}
+let again=false;
+async function relink(){if(again)return;again=true;for(let n=0;n<4&&want&&!live()&&!document.hidden;n++){await wait(1500*(n+1));if(!want||live()||linking)break;try{await link(1)}catch{}}again=false;
+  if(want&&!live()&&!linking&&!document.hidden){want=false;say('Lost the light. Move closer and tap Connect.')}draw()}
+$('connect').onclick=async()=>{say('');if(want){want=false;tx=null;try{dev.gatt.disconnect()}catch{}draw();return}
+  if(!navigator.bluetooth)return say(/iPhone|iPad/.test(navigator.userAgent)?'This browser can’t use Bluetooth. Open this page in Bluefy.':'This browser can’t use Bluetooth. Use Chrome or Edge, or Bluefy on an iPhone.');
+  try{if(!dev){dev=await navigator.bluetooth.requestDevice({filters:['Govee','ihoment','GBK','Minger'].map(namePrefix=>({namePrefix})),optionalServices:[U('1910')]});
+      dev.addEventListener('gattserverdisconnected',()=>{tx=null;log('Disconnected');draw();if(want&&!linking)relink()})}
+    want=true;await link(3)}
+  catch(e){want=false;log('Error: '+e.message);say(e.name==='NotFoundError'?'No light chosen, or it wasn’t found. Force-close Govee Home and try again.':'Couldn’t connect. Force-close Govee Home and any other light page, then try again.')}draw()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&want&&!live()&&!linking)relink()});
+setInterval(()=>{if(live()&&!ops&&!linking){ops++;lock(async()=>{quiet=true;try{await readPower(1)}finally{quiet=false}}).catch(()=>{}).finally(()=>{ops--;draw()})}else draw()},3000);
+
+// Screen
+const say=t=>{$('msg').textContent=t;$('ok').textContent=''},good=t=>{$('msg').textContent='';$('ok').textContent=t};
+let working=0;
+async function act(f,done){say('');working++;ops++;draw();try{await lock(f);if(done)good(done)}catch(e){log('Error: '+e.message);say(e.message)}working--;ops--;draw()}
+const A=[13,16,19,22,97,100,103,106],B=[26,33,37,40,43,46,73,76,79,82,86,93],M=[53,66],K={r:[2,9,110,117],y:[0,11,27,32,92,108,119],w:[6,36,47,72,83,87,113]};
+$('panel').innerHTML=Array.from({length:120},(_,i)=>'<i class="'+(A.includes(i)||B.includes(i)||M.includes(i)?'b':K.r.includes(i)?'r':K.y.includes(i)?'y':K.w.includes(i)?'w':'p')+'"></i>').join('');
+const dots=[...$('panel').children],t12=m=>{const h=(m/60|0)%24;return(h%12||12)+':'+two(m%60)+(h<12?' AM':' PM')};
+const min=t=>{const[h,m]=(t||'x').split(':').map(Number);return h*60+m},S1=t=>t.h1*60+t.m1,S2=t=>t.h2*60+t.m2;
+const inside=(t,n)=>{const a=S1(t),b=S2(t);return a<b?n>=a&&n<b:n>=a||n<b};
+const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
+const lit=w=>{const u=(w||[]).filter(t=>t.on);let c=0;for(let n=0;n<1440;n++)if(u.some(t=>inside(t,n)))c++;return c};
+const hrs=m=>+(m/60).toFixed(1)+(m===60?' hour':' hours');
+function nextText(){const u=(slots||[]).filter(t=>t.on);if(!u.length)return'No timers are on.';const n=nowMin();let best=null;for(const t of u)for(const[m,w]of[[S1(t),'on'],[S2(t),'off']]){const d=((m-n+1440)%1440)||1440;if((w==='on')!==on&&(!best||d<best.d))best={d,m,w}}
+  return best?'Timer turns it '+best.w+' at '+t12(best.m)+(n+best.d>=1440?' tomorrow':'')+'.':''}
+function draw(){const c=live()&&!linking;document.querySelectorAll('.ctl').forEach(b=>b.disabled=!c||working>0);
+  $('connect').textContent=want?(c?'Disconnect':'Cancel'):'Connect';$('status').textContent=c?(working?'Sending…':'Connected'):linking?'Connecting…':want?'Reconnecting…':'Not connected';
+  const lamp=c&&on;$('panel').classList.toggle('on',!!lamp);dots.forEach((d,i)=>d.classList.toggle('lit',M.includes(i)||(B.includes(i)&&S.ratio!==8)||(A.includes(i)&&S.ratio!==6)));
+  $('now').textContent=!c||on===null?'Connect to see your light':(on?'On':'Off')+(S.ratio?', '+NAME[S.ratio]+' '+S.ratio+':1':'');$('next').textContent=c&&slots?nextText()+(S.ratio?'':' Ratio not set here yet.'):'';
+  $('pon').setAttribute('aria-pressed',!!c&&on===true);$('poff').setAttribute('aria-pressed',!!c&&on===false);
+  [...$('mix').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.r===S.ratio));cost()}
+$('mix').replaceChildren(...[4,6,8].map(r=>{const b=document.createElement('button');b.className='ctl';b.dataset.r=r;b.innerHTML='<b>'+NAME[r]+'</b><span>'+r+' : 1</span>';b.onclick=()=>act(()=>setRatio(r));return b}));
+$('pon').onclick=()=>act(()=>setPower(true));$('poff').onclick=()=>act(()=>setPower(false));
+
+// Timers
+const chosen=()=>slots.map((t,i)=>{const a=min($('a'+i).value),b=min($('b'+i).value);return{on:$('e'+i).checked,h1:a/60|0,m1:a%60,h2:b/60|0,m2:b%60,slot:i,rep:t.rep,bad:isNaN(a)||isNaN(b)||a===b}});
+function total(){if(!slots||!$('a0'))return;const w=chosen();if(w.some(t=>t.bad))return $('total').textContent='Each timer needs two different times.';const m=lit(w);
+  $('total').textContent=(m?hrs(m)+' of light a day.':'No light scheduled.')+(m>600?' The old Govee app advised no more than 10.':'')+(dirty?' Not saved yet.':'')}
+function drawSlots(){if(!slots)return;$('tn').textContent='These run inside the light, with your phone away.';$('slots').hidden=false;$('slots').innerHTML=[0,1].map(i=>'<div class="slot"><label class="check"><input type="checkbox" id="e'+i+'">Timer '+(i+1)+'</label><div class="row"><label>Turn on<input type="time" id="a'+i+'"></label><label>Turn off<input type="time" id="b'+i+'"></label></div></div>').join('');
+  slots.forEach((t,i)=>{$('e'+i).checked=t.on;$('a'+i).value=two(t.h1)+':'+two(t.m1);$('b'+i).value=two(t.h2)+':'+two(t.m2);for(const k of'eab')$(k+i).oninput=()=>{dirty=true;total()}});total();draw()}
+$('save').onclick=()=>{const w=chosen();if(w.some(t=>t.bad))return say('Each timer needs two different times.');w.forEach(t=>delete t.bad);act(async()=>{await setSlots(w);drawSlots()},'Timers saved and checked. The light’s clock is set too.')};
+$('clock').onclick=()=>act(setClock,'The light’s clock is set to '+t12(nowMin())+'.');
+
+// Presets
+let edit=-1;
+function drawPre(){$('pre').replaceChildren(...S.pre.map((p,i)=>{const d=document.createElement('div'),g=document.createElement('button'),n=document.createElement('b'),s=document.createElement('span'),e=document.createElement('button');
+  g.className='ctl go';n.textContent=p.n;s.textContent=NAME[p.r]+' '+p.r+':1, '+t12(min(p.a))+' to '+t12(min(p.b));g.append(n,s);g.onclick=()=>apply(p);e.textContent='Edit';e.setAttribute('aria-label','Edit '+p.n);e.onclick=()=>form(i);d.append(g,e);return d}));draw()}
+const mk=(i,o,a,b)=>({on:o,h1:a/60|0,m1:a%60,h2:b/60|0,m2:b%60,slot:i,rep:slots[i].rep});
+const apply=p=>act(async()=>{const before={slots:slots.map(t=>({...t})),ratio:S.ratio,on};last=before;const a=min(p.a),b=min(p.b),t2={...slots[1],on:false},w=[mk(0,true,a,b),t2];
+  await setRatio(p.r);await setSlots(w);await setPower(inside(w[0],nowMin()));drawSlots();$('undo').hidden=false},p.n+' is set. The light is now '+(inside({h1:min(p.a)/60|0,m1:min(p.a)%60,h2:min(p.b)/60|0,m2:min(p.b)%60},nowMin())?'on':'off')+', to match its hours.');
+$('undo').onclick=()=>act(async()=>{const l=last;if(l.ratio)await setRatio(l.ratio);await setSlots(l.slots);await setPower(l.on);drawSlots();$('undo').hidden=true},'Your earlier settings are back.');
+function form(i){edit=i;const p=S.pre[i]||{n:'',r:4,a:'06:00',b:'16:00'};$('fn').value=p.n;$('fr').value=p.r;$('fa').value=p.a;$('fb').value=p.b;$('fd').hidden=i<0;$('form').hidden=false;$('form').scrollIntoView({block:'nearest'});$('fn').focus()}
+$('add').onclick=()=>form(-1);$('fc').onclick=()=>$('form').hidden=true;$('fd').onclick=()=>{S.pre=S.pre.filter((_,i)=>i!==edit);keep();$('form').hidden=true;drawPre()};
+$('fs').onclick=()=>{const p={n:$('fn').value.trim(),r:+$('fr').value,a:$('fa').value,b:$('fb').value};if(!p.n||!p.a||!p.b||p.a===p.b)return say('A preset needs a name and two different times.');S.pre=edit<0?[...S.pre,p]:S.pre.map((x,i)=>i===edit?p:x);keep();$('form').hidden=true;good('Preset kept on this phone.');drawPre()};
+
+// Cost
+function cost(){const w=parseFloat(S.watts),r=parseFloat(S.rate),m=lit(slots);if(!(w>0))return $('cost').textContent='',$('costn').textContent='Enter the watts to see what your saved timers use.';
+  if(!slots)return $('cost').textContent='',$('costn').textContent='Connect so I can use the hours saved in your light.';const k=w/1000*m/60*30.4;
+  $('cost').textContent=r>0?'About $'+(k*r/100).toFixed(2)+' a month':'About '+k.toFixed(1)+' kWh a month';$('costn').textContent=(r>0?k.toFixed(1)+' kWh, from ':'From ')+hrs(m)+' a day on your saved timers.'+(r>0?'':' Add the price to see dollars.')}
+for(const i of['watts','rate']){$(i).value=S[i];$(i).oninput=()=>{S[i]=$(i).value;keep();cost()}}
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Selected, now copy'}setTimeout(()=>$('copy').textContent='Copy log',2000)};
+$('mb').onclick=()=>{const o=$('menu').hidden;$('menu').hidden=!o;$('mb').setAttribute('aria-expanded',o);$('mb').textContent=o?'Close':'Menu'};
+drawPre();
+}
+</script></body></html>
