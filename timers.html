@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Grow light timer check</title>
+<title>Grow light timers</title>
 <style>
 :root{color-scheme:dark;--bg:#0c2318;--panel:#143425;--line:#2c5641;--ink:#f1f7ec;--soft:#b3cbb9;--hot:#ff5fa8;--lime:#c9ec6a;--glow:#ff5fa8;--lit:0}
 *{box-sizing:border-box;min-width:0}
@@ -37,42 +37,58 @@ output{color:var(--ink);font-weight:650;float:right}
 #beam{fill:var(--glow);opacity:calc(var(--lit)*.5);transition:opacity .3s,fill .3s}#bar{fill:var(--glow);opacity:calc(.15 + var(--lit)*.85);transition:opacity .3s,fill .3s}
 @media(min-width:820px){main{grid-template-columns:1fr 1fr;column-gap:48px}header,#msg,details{grid-column:1/-1}#pic{grid-row:3/span 4}#find{grid-column:2}svg{max-height:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.slot{background:var(--panel);border-radius:14px;padding:14px 16px;margin-bottom:12px}.slot .check{font-size:18px;font-weight:650}.len{margin:8px 0 0}
 </style></head><body><main style="grid-template-columns:minmax(0,1fr);max-width:640px">
-<div><h1>Timer check</h1><p id="status" class="soft" role="status">Not connected</p></div>
-<p style="margin:0">This asks your light what timers it has saved. It only reads. It doesn’t change the light.</p>
-<button id="go" class="main" style="min-height:60px;font-size:20px">Check timers</button>
-<p id="msg" role="alert"></p>
-<section><h2>What the light said</h2><div id="out" class="soft">Nothing yet.</div></section>
-<section><h2>Log</h2><button id="copy">Copy log</button><pre id="log" tabindex="0" aria-label="Log" style="margin-top:12px"></pre>
-<p class="soft">Timer check version 1. <a href="./?v=7" style="color:var(--lime)">Back to the light controls</a></p></section>
+<div><h1>Light timers</h1><p id="status" class="soft" role="status">Not connected</p></div>
+<p style="margin:0">These timers are saved inside the light, so they should run with your phone away and this page closed.</p>
+<button id="read" class="main">Read timers from the light</button>
+<p id="msg" role="alert"></p><p id="ok" role="status" style="margin:0;font-weight:650;color:var(--lime)"></p>
+<div id="slots" hidden></div>
+<button id="save" class="main" hidden style="min-height:60px;font-size:20px">Save to the light</button>
+<details><summary>Log</summary><button id="copy" style="margin-top:8px">Copy log</button><pre id="log" tabindex="0" aria-label="Log" style="margin-top:12px"></pre></details>
+<p class="soft" style="margin:0">Timers page version 2. <a href="./?v=7" style="color:var(--lime)">Back to the light controls</a></p>
 </main><script>
 {
 const $=i=>document.getElementById(i),U=x=>'00010203-0405-0607-0809-0a0b0c0d'+x,wait=ms=>new Promise(r=>setTimeout(r,ms));
-const hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join(' '),lines=[];
+const hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join(' '),two=n=>String(n).padStart(2,'0'),lines=[];
 const log=t=>{lines.push(new Date().toLocaleTimeString()+'  '+t);$('log').textContent=lines.join('\n');$('log').scrollTop=1e9};
 const frame=(...b)=>{const p=new Uint8Array(20);p.set(b);p[19]=p.reduce((x,y)=>x^y,0);return p};
-let dev,tx,got=[];
+let dev,tx,got=[],slots=null;
 const onData=e=>{const v=e.target.value;if(!v)return;const d=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);if(!d.length||d.every(b=>!b))return;log('< '+hex(d));got.push(d)};
-const write=async p=>{log('> '+hex(p));if(tx.properties.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(p);else await tx.writeValue(p)};
-async function ask(tries,...b){for(let n=0;n<tries;n++){if(!dev.gatt.connected)throw Error('The light disconnected');got=[];await write(frame(0xaa,...b));
-  for(let i=0;i<10;i++){await wait(100);const r=got.filter(d=>d[0]===0xaa&&d[1]===b[0]);if(r.length){await wait(400);return got.filter(d=>d[0]===0xaa&&d[1]===b[0])}}}return[]}
-const two=n=>String(n).padStart(2,'0');
-$('go').onclick=async()=>{$('msg').textContent='';$('out').textContent='Checking…';$('go').disabled=true;const found=[];
-  try{if(!navigator.bluetooth)throw Error('This browser can’t use Bluetooth. Open this page in Bluefy.');
-    dev=await navigator.bluetooth.requestDevice({filters:['Govee','ihoment','GBK','Minger'].map(namePrefix=>({namePrefix})),optionalServices:[U('1910')]});
-    $('status').textContent='Connecting…';let rx;
-    for(let n=1;;n++)try{const s=await(await dev.gatt.connect()).getPrimaryService(U('1910'));rx=await s.getCharacteristic(U('2b10'));tx=await s.getCharacteristic(U('2b11'));rx.addEventListener('characteristicvaluechanged',onData);await rx.startNotifications();break}
-      catch(e){log('Try '+n+' failed: '+e.message);if(n>2)throw Error('Couldn’t connect. Force-close Govee Home and the other light page, then try again.');await wait(1200)}
-    $('status').textContent='Connected to '+dev.name;log('Timer check v1, connected to '+dev.name);await wait(600);
-    if(!(await ask(8,1)).length)throw Error('Connected, but the light isn’t answering. Unplug it for a minute and try again.');
-    for(const[name,...b]of[['Timers',0x0a],['Timer slot 0',0x0a,0],['Timer slot 1',0x0a,1],['Timer slot 2',0x0a,2],['Countdown',0x0b],['Newer timers',0x23,0xff]]){
-      $('status').textContent='Asking: '+name;log('--- '+name);const r=await ask(2,...b);if(!r.length)log('No answer');for(const d of r)if(d[1]===0x0a)found.push(d);
-      if(!(await ask(4,1)).length)throw Error('The light stopped answering after “'+name+'”, so I stopped. Unplug it for a minute.')}
-    log('--- Done');$('msg').textContent='';
-    const seen=new Set();$('out').replaceChildren(...found.filter(d=>{const k=hex(d);if(seen.has(k))return false;seen.add(k);return true}).map(d=>{const p=document.createElement('p');p.textContent='Slot '+d[7]+': '+(d[2]?'on':'off')+', '+two(d[3])+':'+two(d[4])+' to '+two(d[5])+':'+two(d[6])+' (repeat code '+d[8]+')';return p}));
-    if(!found.length)$('out').textContent='The light didn’t report any timers in the format I know. The log may still help.'
-  }catch(e){log('Stopped: '+e.message);$('msg').textContent=e.name==='NotFoundError'?'No light chosen, or it wasn’t found. Force-close Govee Home and try again.':e.message;$('out').textContent='Not finished. Copy the log below.'}
-  finally{try{dev&&dev.gatt.disconnect()}catch{}$('status').textContent='Finished and disconnected';$('go').disabled=false}};
+async function send(tries,...b){for(let n=0;n<tries;n++){if(!dev.gatt.connected)throw Error('The light disconnected. Please try again.');got=[];const p=frame(...b);log('> '+hex(p));
+  if(tx.properties.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(p);else await tx.writeValue(p);
+  for(let i=0;i<10;i++){await wait(100);const r=got.find(d=>d[0]===b[0]&&d[1]===b[1]);if(r)return r}}return null}
+async function session(job){
+  if(!navigator.bluetooth)throw Error('This browser can’t use Bluetooth. Open this page in Bluefy.');
+  if(!dev)dev=await navigator.bluetooth.requestDevice({filters:['Govee','ihoment','GBK','Minger'].map(namePrefix=>({namePrefix})),optionalServices:[U('1910')]});
+  $('status').textContent='Connecting…';
+  try{for(let n=1;;n++)try{const s=await(await dev.gatt.connect()).getPrimaryService(U('1910')),rx=await s.getCharacteristic(U('2b10'));tx=await s.getCharacteristic(U('2b11'));rx.addEventListener('characteristicvaluechanged',onData);await rx.startNotifications();break}
+      catch(e){log('Try '+n+' failed: '+e.message);if(n>2)throw Error('Couldn’t connect. Force-close Govee Home, close the other light page, and try again.');await wait(1200)}
+    log('Connected to '+dev.name);$('status').textContent='Connected to '+dev.name;await wait(600);
+    if(!await send(8,0xaa,1))throw Error('Connected, but the light isn’t answering. Unplug it for a minute and try again.');
+    await job()
+  }finally{try{dev.gatt.disconnect()}catch{}$('status').textContent='Disconnected from the light'}}
+async function readSlot(i){const d=await send(4,0xaa,0x0a,i);if(!d)throw Error('The light didn’t report its timers. Please try again.');
+  const t={on:d[2]===1,h1:d[3],m1:d[4],h2:d[5],m2:d[6],slot:d[7],rep:d[8]};
+  if(t.slot!==i||t.h1>23||t.h2>23||t.m1>59||t.m2>59)throw Error('The light’s reply looks wrong, so I stopped. Please try again.');return t}
+const mins=(a,b)=>{let m=b-a;if(m<=0)m+=1440;return m};
+function show(){$('slots').replaceChildren(...slots.map((t,i)=>{const b=document.createElement('div');b.className='slot';
+    b.innerHTML='<label class="check"><input type="checkbox" id="e'+i+'">Timer '+(i+1)+'</label><div class="row"><label>Turn on<input type="time" id="a'+i+'"></label><label>Turn off<input type="time" id="b'+i+'"></label></div><p class="soft len" id="l'+i+'"></p>';return b}));
+  slots.forEach((t,i)=>{$('e'+i).checked=t.on;$('a'+i).value=two(t.h1)+':'+two(t.m1);$('b'+i).value=two(t.h2)+':'+two(t.m2);for(const k of['e','a','b'])$(k+i).oninput=()=>{$('ok').textContent='';len(i)};len(i)});
+  $('slots').hidden=$('save').hidden=false}
+const val=(k,i)=>{const[h,m]=($(k+i).value||'x').split(':').map(Number);return h*60+m};
+function len(i){const a=val('a',i),b=val('b',i);if(isNaN(a)||isNaN(b)||a===b)return $('l'+i).textContent='Choose two different times.';const m=mins(a,b);
+  $('l'+i).textContent=(m/60).toFixed(1).replace('.0','')+' hours'+($('e'+i).checked?'':', switched off')+(m>600?'. The old Govee app advised no more than 10.':'')}
+const busy=v=>{for(const i of['read','save'])$(i).disabled=v};
+async function run(f){$('msg').textContent=$('ok').textContent='';busy(true);try{await f()}catch(e){log('Stopped: '+e.message);$('msg').textContent=e.name==='NotFoundError'?'No light chosen, or it wasn’t found. Force-close Govee Home and try again.':e.message}busy(false)}
+$('read').onclick=()=>run(async()=>{await session(async()=>{const r=[];for(const i of[0,1])r.push(await readSlot(i));slots=r});show();$('ok').textContent='These are the timers saved in your light.'});
+$('save').onclick=()=>run(async()=>{const want=slots.map((t,i)=>{const a=val('a',i),b=val('b',i);if(isNaN(a)||isNaN(b)||a===b)throw Error('Timer '+(i+1)+' needs two different times.');return{on:$('e'+i).checked,h1:a/60|0,m1:a%60,h2:b/60|0,m2:b%60,slot:i,rep:t.rep}});
+  await session(async()=>{const n=new Date(),z=-n.getTimezoneOffset();
+    const c=await send(3,0x33,9,n.getHours(),n.getMinutes(),n.getSeconds(),n.getDay()||7,1,Math.trunc(z/60)&255,(z%60)&255);if(!c||c[2])throw Error('The light didn’t accept the clock setting, so I didn’t change any timers. Copy the log for Claude.');
+    for(const t of want){const r=await send(3,0x33,0x0a,t.on?1:0,t.h1,t.m1,t.h2,t.m2,t.slot,t.rep);if(!r||r[2])throw Error('The light didn’t accept timer '+(t.slot+1)+'. Tap Read timers to see what it has now.')}
+    const back=[];for(const i of[0,1])back.push(await readSlot(i));
+    if(JSON.stringify(back)!==JSON.stringify(want))throw Error('The light saved something different. Tap Read timers to see it, and copy the log for Claude.');slots=back});
+  show();$('ok').textContent='Saved. I set the light’s clock and read the timers back to check.'});
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Selected, now copy'}setTimeout(()=>$('copy').textContent='Copy log',2000)};
 }
 </script></body></html>
