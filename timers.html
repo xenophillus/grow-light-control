@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Grow light timer check</title>
+<style>
+:root{color-scheme:dark;--bg:#0c2318;--panel:#143425;--line:#2c5641;--ink:#f1f7ec;--soft:#b3cbb9;--hot:#ff5fa8;--lime:#c9ec6a;--glow:#ff5fa8;--lit:0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow-x:hidden}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:650}h2{font-size:20px;margin:0 0 12px;font-weight:650}
+p{margin:0 0 12px}.soft{color:var(--soft);font-size:14px}
+button,input,select{font:inherit;color:inherit}
+button{min-height:48px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:8px 16px;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.main{background:var(--lime);color:#14260c;border-color:var(--lime);font-weight:650}
+main{max-width:1160px;margin:auto;padding:20px 16px 48px;display:grid;gap:24px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+#status{margin:4px 0 0}
+#msg{background:#4a1631;border-radius:12px;padding:12px 16px;margin:0}
+#msg:empty{display:none}
+svg{display:block;width:100%;height:auto;max-height:46vh}
+section{border-top:1px solid var(--line);padding-top:20px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+.pw{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pw button{min-height:60px;font-size:20px;font-weight:650}
+#pon[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#2a0416}#poff[aria-pressed=true]{background:var(--ink);color:#14260c}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
+input:not([type=range]):not([type=checkbox]),select{background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 10px;width:100%}
+label{display:block;font-size:14px;color:var(--soft)}.row>label{flex:1 1 110px}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.modes button{padding:12px 6px}.modes b{display:block;font-size:17px}.modes span{font-size:14px}
+.modes button[aria-pressed=true]{background:var(--ink);color:#14260c}
+.check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;min-height:44px}.check input{width:22px;height:22px;accent-color:var(--lime)}
+summary{cursor:pointer;min-height:44px;font-size:18px;font-weight:650;display:list-item;padding-top:8px}
+pre{background:#07160f;border-radius:10px;padding:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}
+output{color:var(--ink);font-weight:650;float:right}
+#beam{fill:var(--glow);opacity:calc(var(--lit)*.5);transition:opacity .3s,fill .3s}#bar{fill:var(--glow);opacity:calc(.15 + var(--lit)*.85);transition:opacity .3s,fill .3s}
+@media(min-width:820px){main{grid-template-columns:1fr 1fr;column-gap:48px}header,#msg,details{grid-column:1/-1}#pic{grid-row:3/span 4}#find{grid-column:2}svg{max-height:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main style="grid-template-columns:minmax(0,1fr);max-width:640px">
+<div><h1>Timer check</h1><p id="status" class="soft" role="status">Not connected</p></div>
+<p style="margin:0">This asks your light what timers it has saved. It only reads. It doesn’t change the light.</p>
+<button id="go" class="main" style="min-height:60px;font-size:20px">Check timers</button>
+<p id="msg" role="alert"></p>
+<section><h2>What the light said</h2><div id="out" class="soft">Nothing yet.</div></section>
+<section><h2>Log</h2><button id="copy">Copy log</button><pre id="log" tabindex="0" aria-label="Log" style="margin-top:12px"></pre>
+<p class="soft">Timer check version 1. <a href="./?v=7" style="color:var(--lime)">Back to the light controls</a></p></section>
+</main><script>
+{
+const $=i=>document.getElementById(i),U=x=>'00010203-0405-0607-0809-0a0b0c0d'+x,wait=ms=>new Promise(r=>setTimeout(r,ms));
+const hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join(' '),lines=[];
+const log=t=>{lines.push(new Date().toLocaleTimeString()+'  '+t);$('log').textContent=lines.join('\n');$('log').scrollTop=1e9};
+const frame=(...b)=>{const p=new Uint8Array(20);p.set(b);p[19]=p.reduce((x,y)=>x^y,0);return p};
+let dev,tx,got=[];
+const onData=e=>{const v=e.target.value;if(!v)return;const d=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);if(!d.length||d.every(b=>!b))return;log('< '+hex(d));got.push(d)};
+const write=async p=>{log('> '+hex(p));if(tx.properties.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(p);else await tx.writeValue(p)};
+async function ask(tries,...b){for(let n=0;n<tries;n++){if(!dev.gatt.connected)throw Error('The light disconnected');got=[];await write(frame(0xaa,...b));
+  for(let i=0;i<10;i++){await wait(100);const r=got.filter(d=>d[0]===0xaa&&d[1]===b[0]);if(r.length){await wait(400);return got.filter(d=>d[0]===0xaa&&d[1]===b[0])}}}return[]}
+const two=n=>String(n).padStart(2,'0');
+$('go').onclick=async()=>{$('msg').textContent='';$('out').textContent='Checking…';$('go').disabled=true;const found=[];
+  try{if(!navigator.bluetooth)throw Error('This browser can’t use Bluetooth. Open this page in Bluefy.');
+    dev=await navigator.bluetooth.requestDevice({filters:['Govee','ihoment','GBK','Minger'].map(namePrefix=>({namePrefix})),optionalServices:[U('1910')]});
+    $('status').textContent='Connecting…';let rx;
+    for(let n=1;;n++)try{const s=await(await dev.gatt.connect()).getPrimaryService(U('1910'));rx=await s.getCharacteristic(U('2b10'));tx=await s.getCharacteristic(U('2b11'));rx.addEventListener('characteristicvaluechanged',onData);await rx.startNotifications();break}
+      catch(e){log('Try '+n+' failed: '+e.message);if(n>2)throw Error('Couldn’t connect. Force-close Govee Home and the other light page, then try again.');await wait(1200)}
+    $('status').textContent='Connected to '+dev.name;log('Timer check v1, connected to '+dev.name);await wait(600);
+    if(!(await ask(8,1)).length)throw Error('Connected, but the light isn’t answering. Unplug it for a minute and try again.');
+    for(const[name,...b]of[['Timers',0x0a],['Timer slot 0',0x0a,0],['Timer slot 1',0x0a,1],['Timer slot 2',0x0a,2],['Countdown',0x0b],['Newer timers',0x23,0xff]]){
+      $('status').textContent='Asking: '+name;log('--- '+name);const r=await ask(2,...b);if(!r.length)log('No answer');for(const d of r)if(d[1]===0x0a)found.push(d);
+      if(!(await ask(4,1)).length)throw Error('The light stopped answering after “'+name+'”, so I stopped. Unplug it for a minute.')}
+    log('--- Done');$('msg').textContent='';
+    const seen=new Set();$('out').replaceChildren(...found.filter(d=>{const k=hex(d);if(seen.has(k))return false;seen.add(k);return true}).map(d=>{const p=document.createElement('p');p.textContent='Slot '+d[7]+': '+(d[2]?'on':'off')+', '+two(d[3])+':'+two(d[4])+' to '+two(d[5])+':'+two(d[6])+' (repeat code '+d[8]+')';return p}));
+    if(!found.length)$('out').textContent='The light didn’t report any timers in the format I know. The log may still help.'
+  }catch(e){log('Stopped: '+e.message);$('msg').textContent=e.name==='NotFoundError'?'No light chosen, or it wasn’t found. Force-close Govee Home and try again.':e.message;$('out').textContent='Not finished. Copy the log below.'}
+  finally{try{dev&&dev.gatt.disconnect()}catch{}$('status').textContent='Finished and disconnected';$('go').disabled=false}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Selected, now copy'}setTimeout(()=>$('copy').textContent='Copy log',2000)};
+}
+</script></body></html>
